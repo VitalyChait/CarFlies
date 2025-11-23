@@ -1,2 +1,2 @@
 paramiko>=3.4.0
-
+bleak>=0.21.0

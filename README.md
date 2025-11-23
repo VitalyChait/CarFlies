@@ -106,3 +106,38 @@ If you run `usbipd list` and **do not** see "Global Unichip Corp", "Google", or 
 
 If you cannot connect via Network/SSH, you may need a dedicated USB-to-TTL serial cable connected to the GPIO headers, as the Mini does not expose a full serial console over the main USB-C ports by default in the same way the original Dev Board did (which had a dedicated micro-USB console port).
 
+## PowerUp 4.0 Integration
+
+This project includes support for controlling a **PowerUp 4.0** paper airplane module via Bluetooth Low Energy (BLE).
+
+### 1. The Driver
+
+The file `powerup_driver.py` contains a Python class `PowerUpPlane` to control the device.
+
+- **Features**: Scan, Connect, Discover Services, Activate Motors (100% Ramp Up).
+- **Usage**:
+  ```bash
+  python3 powerup_driver.py
+  ```
+  This will scan for the device, connect, print services (to help you verify UUIDs), and allow you to type `fly` to test the motors.
+
+### 2. Running on the Coral Board
+
+Since the Coral Dev Board Mini has Bluetooth, you can run the driver directly on the board.
+
+1.  **Deploy the script**:
+    Run the deployment script from your laptop:
+    ```bash
+    python3 deploy_powerup.py
+    ```
+    This will upload `powerup_driver.py` to the board and attempt to install the `bleak` library.
+
+2.  **Run on the board**:
+    SSH into the board (or use `mdt shell`) and run:
+    ```bash
+    python3 powerup_driver.py
+    ```
+
+**Note**: You may need to update the `POWERUP_SERVICE_UUID` and `POWERUP_CHAR_WRITE_UUID` variables in `powerup_driver.py` if they differ from the defaults (PowerUp 4.0 UUIDs are not publicly documented, so use the discovery mode output to find them).
+
+

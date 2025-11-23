@@ -98,6 +98,25 @@ class CoralBoard:
             
         return out, err
 
+    def upload_file(self, local_path, remote_path):
+        """
+        Upload a file to the board via SFTP.
+        """
+        if not self.client:
+            print("Not connected.")
+            return False
+
+        try:
+            sftp = self.client.open_sftp()
+            print(f"Uploading {local_path} to {remote_path}...")
+            sftp.put(local_path, remote_path)
+            sftp.close()
+            print("Upload successful.")
+            return True
+        except Exception as e:
+            print(f"Failed to upload file: {e}")
+            return False
+
     def close(self):
         if self.client:
             self.client.close()
