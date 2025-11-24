@@ -14,6 +14,8 @@ class PowerUpPlane:
         self.name_filter = name_filter
         self.client = None
         self.write_uuid = POWERUP_CHAR_WRITE_UUID
+        self.candidate_uuids = []
+        self.command_format = "2bytes" # default
         
     async def scan(self):
         """Scans for a device matching name_filter."""
@@ -47,42 +49,47 @@ class PowerUpPlane:
             return
         
         print("\n--- Services and Characteristics ---")
-        found_write = False
+        self.candidate_uuids = []
+        
         for service in self.client.services:
             print(f"[Service] {service.uuid} ({service.description})")
             for char in service.characteristics:
                 props = ", ".join(char.properties)
                 print(f"  [Char] {char.uuid} ({char.description}) - Props: {props}")
                 
-                # Attempt to auto-detect a writeable characteristic if standard one is not found
-                if "write" in char.properties or "write-without-response" in char.properties:
-                    # Heuristic: usually the one for control
-                    print(f"    -> Potential control characteristic!")
-                    if not found_write:
-                         self.write_uuid = char.uuid
-                         # found_write = True # Don't lock it, just hint
+                # Collect candidate characteristics (vendor specific)
+                if ("write" in char.properties or "write-without-response" in char.properties) and not char.uuid.startswith("0000"):
+                     self.candidate_uuids.append(char.uuid)
+                     
         print("------------------------------------\n")
-        print(f"Using Write UUID: {self.write_uuid}")
+        print("Candidate Control Characteristics (Vendor Specific):")
+        for i, uuid in enumerate(self.candidate_uuids):
+            print(f"{i}: {uuid}")
+        print("")
 
     def _create_motor_command(self, throttle_percent, turn_percent=0):
         """
-        Creates the byte command to send to the plane.
-        NOTE: This protocol is assumed based on previous versions. 
-        PowerUp 4.0 might require specific byte sequences.
-        
-        PowerUp 3.0 Example:
-        Byte 0: Throttle (0-255, but often scaled 0-200)
+        Creates the byte command to send to the plane based on selected format.
         """
         # Safety clamp
         throttle_percent = max(0, min(100, throttle_percent))
         
-        # Protocol Hypothesis: 
-        # Just sending a single byte for throttle might be enough for simple test.
-        # Or it might need a structured packet.
-        # 0-100 map to 0-200 (heuristic)
-        val = int(throttle_percent * 2)
+        # Map 0-100 to 0-255
+        val = int(throttle_percent * 2.55)
         
-        return bytearray([val])
+        if self.command_format == "2bytes":
+            # [Left, Right]
+            return bytearray([val, val])
+        elif self.command_format == "4bytes":
+            # Maybe [0, Left, 0, Right] or similar?
+            # Let's try [Left, Left, Right, Right] or some padding
+            # Just a guess: [Header, Left, Right, Checksum] ? 
+            # Let's try just repeating
+            return bytearray([val, val, val, val])
+        elif self.command_format == "1byte":
+            return bytearray([val])
+        else:
+            return bytearray([val, val])
 
     async def activate_all_devices_100(self):
         """
@@ -93,7 +100,7 @@ class PowerUpPlane:
             print("Not connected. Connecting...")
             await self.connect()
 
-        print("Activating all devices to 100%...")
+        print(f"Activating all devices to 100% using UUID {self.write_uuid} and format {self.command_format}...")
         
         # Ramp up
         steps = 10
@@ -106,7 +113,6 @@ class PowerUpPlane:
                 print(f"Set throttle: {throttle}%")
             except Exception as e:
                 print(f"Failed to write to characteristic: {e}")
-                print("Check if the UUID is correct using discover_services()")
                 return
 
             await asyncio.sleep(0.1) # Short delay between steps
@@ -128,18 +134,55 @@ class PowerUpPlane:
             print("Disconnected")
 
 async def main():
-    # Default usage: Scan, Connect, Discover, Ramp Up
     plane = PowerUpPlane()
     
     try:
         await plane.connect()
         await plane.discover_services()
         
-        cmd = input("Type 'fly' to activate 100% power, or 'q' to quit: ")
-        if cmd.strip().lower() == 'fly':
-            await plane.activate_all_devices_100()
-            await asyncio.sleep(2) # Run for 2 seconds
-            await plane.stop()
+        while True:
+            if not plane.candidate_uuids:
+                print("No suitable vendor specific characteristics found to control.")
+                break
+                
+            print("\n--- Interactive Control ---")
+            print(f"Current Write UUID: {plane.write_uuid}")
+            print(f"Current Command Format: {plane.command_format}")
+            print("Options:")
+            print("  [index]: Select UUID from candidate list (0, 1, 2...)")
+            print("  'f1': Set format to 1 byte")
+            print("  'f2': Set format to 2 bytes (default)")
+            print("  'f4': Set format to 4 bytes")
+            print("  'fly': Test motors (ramp up, run 3s, stop)")
+            print("  'q': Quit")
+            
+            cmd = input("Select option: ").strip().lower()
+            
+            if cmd == 'q':
+                break
+            elif cmd == 'fly':
+                await plane.activate_all_devices_100()
+                print("Running for 3 seconds...")
+                await asyncio.sleep(3)
+                await plane.stop()
+            elif cmd == 'f1':
+                plane.command_format = "1byte"
+                print("Format set to 1 byte.")
+            elif cmd == 'f2':
+                plane.command_format = "2bytes"
+                print("Format set to 2 bytes.")
+            elif cmd == 'f4':
+                plane.command_format = "4bytes"
+                print("Format set to 4 bytes.")
+            elif cmd.isdigit():
+                idx = int(cmd)
+                if 0 <= idx < len(plane.candidate_uuids):
+                    plane.write_uuid = plane.candidate_uuids[idx]
+                    print(f"Selected UUID: {plane.write_uuid}")
+                else:
+                    print("Invalid index.")
+            else:
+                print("Unknown command.")
         
     except Exception as e:
         print(f"An error occurred: {e}")
@@ -148,4 +191,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
